@@ -35,6 +35,19 @@ html:has(.lp), body:has(.lp) { background: var(--lp-ground); overflow-x: clip; }
   aspect-ratio: 1.73 / 2.13;
 }
 .lp-mirror:focus-visible { outline: 3px solid var(--lp-ink); outline-offset: 4px; }
+/* mãozinha clicando: dois quadros lado a lado (solta, apertada), 2 pixels da sala por pixel do desenho */
+.lp-mirror::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 32%;
+  aspect-ratio: 25 / 28;
+  background: url('/provador/clique.svg') 0 0 / 200% 100% no-repeat;
+  animation: lp-click 1.6s step-end infinite;
+}
+.lp-mirror:is(:hover, :focus-visible)::after { animation: none; background-position-x: 100%; }
+@keyframes lp-click { 65% { background-position-x: 100%; } }
 
 /* FoldText.tsx é o original do React Bits; aqui ficam as classes Tailwind que ele espera (só as da dobra pelo topo) */
 .lp-word { position: absolute; left: 1rem; bottom: 1.25rem; pointer-events: none; font-family: 'Space Mono', monospace; line-height: 0.95; white-space: nowrap; color: var(--lp-ink); }
@@ -59,9 +72,11 @@ html:has(.lp), body:has(.lp) { background: var(--lp-ground); overflow-x: clip; }
 /* atravessar o espelho */
 .lp[data-stage='entering'] :is(.lp-word, .lp-site) { opacity: 0; transition: opacity 220ms ease-out; }
 .lp[data-stage='entering'] .lp-mirror { pointer-events: none; outline: none; }
+.lp[data-stage='entering'] .lp-mirror::after { display: none; }
 .lp[data-stage='entering'] .lp-room { opacity: 0; transition: opacity 200ms ease-in 550ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .lp-word [data-fold-piece] { transform: none !important; }
+  .lp-mirror::after { animation: none; background-position-x: 100%; }
   .lp[data-stage='entering'] :is(.lp-room, .lp-word) { transition: none; }
 }
