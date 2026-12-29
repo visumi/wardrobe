@@ -1,4 +1,6 @@
 // Ajudantes de malha dos moldes. Funções puras.
+import { trace } from './points.js';
+
 // Cada vértice é { pos: [x, y, z], photo: [x, y] em pixels da foto }.
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -33,13 +35,104 @@ export function tube(out, rings) {
 
 // A forma vem da primeira foto; a segunda só muda de onde as costas tiram a textura (a ordem dos triângulos é a mesma).
 export function buildPiece(piece, front, back, params) {
-  const mesh = piece.build(front.points, params, front.image.width, front.image.height);
-  if (!back) return mesh;
+  // o molde pede trechos do traçado pelo nome dos pontos
+  const tracer = (shot, spec, name = (n) => n) => (a, b) => trace(shot, spec, name(a), name(b));
+  const mesh = piece.build(front.points, params, front.image.width, front.image.height, tracer(front, piece));
+  // brilho do pixel da foto que o atlas mostra em (u, v); mesma escolha de fotos que o makeAtlas
+  const light = (u, v) => {
+    const shot = u < 0.5 ? front : back ?? front;
+    const rgba = shot.sides?.[u < 0.5 || back || piece.wholePhoto ? 'front' : 'back'];
+    if (!rgba) return 0;
+    const { width, height } = shot.image;
+    const x = Math.min(width - 1, Math.floor((u < 0.5 ? u : u - 0.5) * 2 * width));
+    const i = (Math.min(height - 1, Math.floor(v * height)) * width + x) * 4;
+    return 0.3 * rgba[i] + 0.6 * rgba[i + 1] + 0.1 * rgba[i + 2];
+  };
+  const done = (m) => (params.fill ? fillHoles(m, light) : m);
+  if (!back) return done(mesh);
   // a esquerda da foto de trás é o lado direito da peça vista de frente
-  const swapped = Object.fromEntries(Object.entries(back.points).map(([name, at]) =>
-    [name.replace(/[LR]$/, (s) => (s === 'L' ? 'R' : 'L')), at]));
-  const { uvs } = piece.build(swapped, params, back.image.width, back.image.height);
-  return { ...mesh, uvs: mesh.uvs.map((v, i) => (mesh.uvs[i - (i % 2)] >= 0.5 ? uvs[i] : v)) };
+  const swap = (name) => name.replace(/[LR]$/, (s) => (s === 'L' ? 'R' : 'L'));
+  const swapped = Object.fromEntries(Object.entries(back.points).map(([name, at]) => [swap(name), at]));
+  const { uvs } = piece.build(swapped, params, back.image.width, back.image.height, tracer(back, piece.back, swap));
+  return done({ ...mesh, uvs: mesh.uvs.map((v, i) => (mesh.uvs[i - (i % 2)] >= 0.5 ? uvs[i] : v)) });
+}
+
+// [distância do centro até a borda, claridade]: escurece para dentro, como um buraco
+const DEPTH = [[1, 1], [0.85, 0.45], [0, 0.2]];
+
+// Tampa cada abertura de borda a borda. Cada tampa tem uma cor só (a de brilho mediano junto à borda) e sombra em `shade`.
+// shortcut: o leque a partir do centro pode dobrar a tampa numa borda muito recortada; se acontecer, triangular por recorte de orelhas.
+export function fillHoles({ positions, normals, uvs }, light = () => 0) {
+  const at = (i) => positions.slice(i * 3, i * 3 + 3);
+  const key = (i) => at(i).map((n) => +n.toFixed(5) + 0).join(); // + 0: -0 e 0 são o mesmo vértice
+  const edges = new Map();
+  for (let t = 0; t < positions.length / 3; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const a = t + e, b = t + ((e + 1) % 3), ka = key(a), kb = key(b);
+      if (ka === kb) continue;
+      const id = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+      edges.set(id, edges.has(id) ? null : { a, b, inner: t + ((e + 2) % 3), ka, kb }); // null: aresta fechada
+    }
+  }
+  const links = new Map();
+  for (const edge of edges.values()) {
+    if (!edge) continue;
+    for (const k of [edge.ka, edge.kb]) links.set(k, [...(links.get(k) ?? []), edge]);
+  }
+
+  const out = { positions: [...positions], normals: [...normals], uvs: [...uvs], shade: new Array(positions.length / 3).fill(1) };
+  const seen = new Set();
+  for (const start of links.keys()) {
+    if (seen.has(start)) continue;
+    // o trecho ligado; só é uma abertura se cada vértice tem exatamente duas arestas
+    let simple = true;
+    for (const queue = [start]; queue.length;) {
+      const k = queue.pop();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      simple &&= links.get(k).length === 2;
+      queue.push(...links.get(k).map((e) => (e.ka === k ? e.kb : e.ka)));
+    }
+    if (!simple) continue;
+    const ring = [], sides = [];
+    for (let k = start, edge = links.get(start)[0]; ;) {
+      const forward = edge.ka === k;
+      ring.push({ at: at(forward ? edge.a : edge.b) });
+      sides.push(edge);
+      k = forward ? edge.kb : edge.ka;
+      if (k === start) break;
+      edge = links.get(k).find((e) => e !== edge);
+    }
+
+    // direção da tampa: soma das áreas, apontando para longe do triângulo vizinho
+    const n = ring.length;
+    let area = [0, 0, 0], away = [0, 0, 0];
+    ring.forEach((v, i) => {
+      const next = ring[(i + 1) % n].at;
+      area = area.map((c, j) => c + cross(v.at, next)[j]);
+      away = away.map((c, j) => c + v.at[j] - at(sides[i].inner)[j]);
+    });
+    if (Math.hypot(...area) < 1e-6) continue; // fenda sem área: não há o que tampar
+    const normal = norm(dot(area, away) < 0 ? area.map((c) => -c) : area);
+
+    // os vértices de dentro ficam no tecido; os da borda podem cair no fundo da foto
+    const inner = sides.map(({ inner: i }) => [uvs[i * 2], uvs[i * 2 + 1]]);
+    const color = inner.sort((a, b) => light(...a) - light(...b))[n >> 1];
+
+    const center = [0, 1, 2].map((c) => ring.reduce((sum, v) => sum + v.at[c], 0) / n);
+    const point = (i, [reach, light]) => ({ at: mix(center, ring[i % n].at, reach), light });
+    const [rim, mid, core] = DEPTH;
+    for (let i = 0; i < n; i++) {
+      const a = point(i, rim), b = point(i + 1, rim), c = point(i + 1, mid), d = point(i, mid);
+      for (const v of [a, b, c, a, c, d, d, c, point(i, core)]) {
+        out.positions.push(...v.at);
+        out.normals.push(...normal);
+        out.uvs.push(...color);
+        out.shade.push(v.light);
+      }
+    }
+  }
+  return out;
 }
 
 // Triângulos -> atributos, com normais suaves. `center` fica do lado de dentro.

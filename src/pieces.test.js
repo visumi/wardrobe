@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSides, makeAtlas, cutOut, shiftPoints } from './texture.js';
-import { initialPoints } from './points.js';
+import { initialPoints, cubics, insertPoint, segmentsOf, moveHandle, handleOf, handleSides, nearest, sample, trace } from './points.js';
+import { SHOE_SHAPE } from './shoe.js';
 import { PIECES } from './pieces.js';
-import { buildPiece } from './mesh.js';
+import { buildPiece, fillHoles } from './mesh.js';
 
 const W = 381, H = 463;
 
@@ -15,7 +16,7 @@ for (const [name, piece] of Object.entries(PIECES)) test(`molde de ${piece.label
   assert.ok(mesh.positions.every(Number.isFinite));
   assert.ok(mesh.normals.every(Number.isFinite));
   assert.ok(mesh.uvs.every((v) => v >= 0 && v <= 1));
-  assert.ok(mesh.positions.length / 9 <= 300, `triângulos: ${mesh.positions.length / 9}`);
+  assert.ok(mesh.positions.length / 9 <= 600, `triângulos: ${mesh.positions.length / 9}`);
 
   const edges = new Map();
   const key = (i) => mesh.positions.slice(i * 3, i * 3 + 3).map((n) => n.toFixed(5)).join();
@@ -114,4 +115,212 @@ test('atlas: cada foto na sua metade, e o tênis sem a segunda repete a primeira
   assert.deepEqual(halves(makeAtlas(first, second, 4, 16)), ['248,0,0', '0,0,248']);
   assert.deepEqual(halves(makeAtlas(first, null, 4, 16)), ['248,0,0', '0,248,0']);
   assert.deepEqual(halves(makeAtlas(first, null, 4, 16, true)), ['248,0,0', '248,0,0']);
+});
+
+// [x, y] em pixels, bico para a esquerda
+const SHOES = {
+  'tênis baixo': { toe: [30, 300], ball: [150, 340], heel: [350, 325], toeTop: [50, 275], laces: [125, 250], tongue: [235, 180], eyelet: [240, 225], collar: [295, 240], heelTop: [335, 200] },
+  bota: { toe: [30, 330], ball: [150, 370], heel: [350, 360], toeTop: [50, 300], laces: [135, 275], tongue: [200, 130], eyelet: [205, 135], collar: [270, 135], heelTop: [345, 135] },
+  mule: { toe: [20, 320], ball: [150, 345], heel: [360, 340], toeTop: [35, 285], laces: [130, 250], tongue: [190, 205], eyelet: [215, 240], collar: [270, 290], heelTop: [355, 305] },
+};
+
+for (const [name, points] of Object.entries(SHOES)) test(`calçado (${name}): o perfil segue a foto e o cano só mexe atrás`, () => {
+  const { build, defaults } = PIECES.shoe;
+  const mesh = build(points, defaults, W, H);
+  assert.ok([...mesh.positions, ...mesh.normals].every(Number.isFinite));
+  assert.ok(mesh.positions.length / 9 <= 600);
+  const size = points.heel[0] - points.toe[0], ground = Math.max(points.toe[1], points.ball[1], points.heel[1]);
+  for (let i = 0; i < mesh.positions.length / 3; i++) {
+    const x = ((mesh.uvs[i * 2] % 0.5) * 2) * W, y = mesh.uvs[i * 2 + 1] * H;
+    assert.ok(Math.abs(mesh.positions[i * 3 + 1] - (ground - y) / size) < 1e-9);
+    assert.ok(Math.abs(mesh.positions[i * 3 + 2] - (0.5 - (x - points.toe[0]) / size)) < 1e-9);
+  }
+  const tall = build(points, { ...defaults, shaft: 1.6 }, W, H);
+  const top = (m) => Math.max(...m.positions.filter((_, i) => i % 3 === 1));
+  assert.ok(top(tall) > top(mesh));
+  // do cadarço para o bico nada muda
+  const front = 0.5 - (points.laces[0] - points.toe[0]) / size;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    if (mesh.positions[i + 2] > front + 0.05) assert.equal(tall.positions[i + 1], mesh.positions[i + 1]);
+  }
+});
+
+// vértices do lado de x >= 0, em pixels da foto
+const pixels = ({ uvs }) => Array.from({ length: uvs.length / 2 }, (_, i) => [((uvs[i * 2] % 0.5) * 2) * W, uvs[i * 2 + 1] * H]);
+const hasVertex = (mesh, [x, y]) => pixels(mesh).some(([a, b]) => Math.hypot(a - x, b - y) < 0.01);
+
+test('traçado: dividir um trecho não muda a curva e o clique acha o trecho', () => {
+  let shape = { points: SHOES.bota, path: {}, handles: {} };
+  shape.handles = { collar: { in: [-20, 25], out: [20, -25], smooth: true } };
+  const before = trace(shape, SHOE_SHAPE, 'heelTop', 'collar', 64);
+  const [{ curve }] = cubics(shape, SHOE_SHAPE, ['heelTop', 'collar']);
+  const found = nearest(shape, SHOE_SHAPE, sample(before, 0.5));
+  assert.deepEqual(found.segment, ['heelTop', 'collar']);
+  const next = insertPoint(shape, SHOE_SHAPE, { ...found, t: 0.3 });
+  const after = trace(next, SHOE_SHAPE, 'heelTop', 'collar', 64);
+  for (const at of after.line) {
+    const gap = Math.min(...Array.from({ length: 2001 }, (_, i) => {
+      const t = i / 2000, u = 1 - t;
+      const on = [0, 1].map((c) => u * u * u * curve[0][c] + 3 * u * u * t * curve[1][c] + 3 * u * t * t * curve[2][c] + t * t * t * curve[3][c]);
+      return Math.hypot(on[0] - at[0], on[1] - at[1]);
+    }));
+    assert.ok(gap < 0.2, `desvio: ${gap}`);
+  }
+});
+
+test('calçado: sem extras a malha passa pelos nove pontos', () => {
+  const mesh = PIECES.shoe.build(SHOES['tênis baixo'], PIECES.shoe.defaults, W, H);
+  for (const [name, at] of Object.entries(SHOES['tênis baixo'])) assert.ok(hasVertex(mesh, at), name);
+});
+
+test('calçado: cada ponto extra vira vértice e as duas fotos dão a mesma malha', () => {
+  const image = { width: W, height: H };
+  const plain = { points: SHOES.bota, path: {}, handles: {}, image };
+  const places = [['toe', 'ball'], ['heel', 'heelTop'], ['heelTop', 'collar'], ['collar', 'eyelet'], ['tongue', 'laces'], ['laces', 'toeTop'], ['toeTop', 'toe'], ['laces', 'eyelet']];
+  for (const segment of places) {
+    let shape = { ...plain, ...insertPoint(plain, SHOE_SHAPE, { segment, index: 0, t: 0.4 }) };
+    const [x, y] = shape.points[shape.name];
+    shape.points = { ...shape.points, [shape.name]: [x - 6, y - 8] };
+    shape = { ...shape, ...moveHandle(shape, shape.name, 'out', [x + 12, y - 14]) };
+    const mesh = buildPiece(PIECES.shoe, shape, null, PIECES.shoe.defaults);
+    assert.ok([...mesh.positions, ...mesh.normals].every(Number.isFinite), segment.join());
+    assert.ok(hasVertex(mesh, shape.points[shape.name]), segment.join());
+    assert.equal(mesh.positions.length, buildPiece(PIECES.shoe, plain, null, PIECES.shoe.defaults).positions.length);
+    assert.equal(buildPiece(PIECES.shoe, plain, shape, PIECES.shoe.defaults).uvs.length, mesh.uvs.length);
+  }
+});
+
+// ponto extra no meio de um trecho, arrastado e com a alça puxada
+function pulled(spec, shot, segment, dx, dy) {
+  const made = { ...shot, ...insertPoint(shot, spec, { segment, index: 0, t: 0.5 }) };
+  const [x, y] = made.points[made.name];
+  const moved = { ...made, points: { ...made.points, [made.name]: [x + dx, y + dy] } };
+  return { ...moved, ...moveHandle(moved, made.name, 'out', [x + dx * 2, y + dy + 25]) };
+}
+const fresh = (spec) => ({ points: initialPoints(spec, W, H), path: {}, handles: {}, image: { width: W, height: H } });
+
+for (const piece of Object.values(PIECES)) test(`traçado de ${piece.label}: cada trecho responde e as duas fotos dão a mesma malha`, () => {
+  const plain = fresh(piece), base = buildPiece(piece, plain, null, piece.defaults);
+  const idle = [];
+  for (const segment of segmentsOf(piece)) {
+    if (piece.straight?.includes(segment.join('>'))) continue;
+    const shot = pulled(piece, plain, segment, -30, -22);
+    const mesh = buildPiece(piece, shot, null, piece.defaults);
+    assert.ok([...mesh.positions, ...mesh.normals, ...mesh.uvs].every(Number.isFinite), segment.join());
+    assert.equal(mesh.positions.length, base.positions.length, segment.join());
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+    if (same(mesh.positions, base.positions) && same(mesh.uvs, base.uvs)) idle.push(segment.join('>'));
+    const back = piece.back.outline[0].includes(segment[0]) && segmentsOf(piece.back).some((s) => s.join() === segment.join());
+    if (back) assert.equal(buildPiece(piece, plain, pulled(piece.back, fresh(piece.back), segment, -30, -22), piece.defaults).uvs.length, mesh.uvs.length);
+  }
+  // o único trecho que o molde não lê: a barra da copa sem foto própria e o que já era reto
+  assert.deepEqual(idle, []);
+});
+
+test('blusa: curvar a lateral para fora alarga o tronco e não mexe nas mangas', () => {
+  const piece = PIECES.shirt, plain = fresh(piece);
+  const shot = pulled(piece, plain, ['armpitL', 'hemL'], -30, 0);
+  const base = buildPiece(piece, plain, null, piece.defaults), wide = buildPiece(piece, shot, null, piece.defaults);
+  const torso = 128 * 9; // 8 faixas de 16 triângulos; o resto são as mangas
+  assert.deepEqual(wide.positions.slice(torso), base.positions.slice(torso));
+  // algum vértice do tronco vai claramente para fora
+  assert.ok(base.positions.slice(0, torso).some((x, i) => i % 3 === 0 && Math.abs(wide.positions[i]) > Math.abs(x) * 1.1 && Math.abs(x) > 0.1));
+});
+
+test('segunda foto: um extra à esquerda da foto de costas aparece no lado direito da peça', () => {
+  const piece = PIECES.shirt, plain = fresh(piece);
+  const back = pulled(piece.back, fresh(piece.back), ['armpitL', 'hemL'], -30, 0);
+  const without = buildPiece(piece, plain, fresh(piece.back), piece.defaults), with_ = buildPiece(piece, plain, back, piece.defaults);
+  // a textura se estica de um lado ao outro do anel, mas muda mais do lado do ponto
+  let right = 0, left = 0;
+  for (let i = 0; i < with_.uvs.length / 2; i++) {
+    const delta = Math.abs(with_.uvs[i * 2] - without.uvs[i * 2]), x = with_.positions[i * 3];
+    if (x > 1e-6) right += delta;
+    if (x < -1e-6) left += delta;
+  }
+  assert.ok(right > left * 1.5, `direita ${right}, esquerda ${left}`);
+});
+
+// voltas simples com área: o que ainda é um buraco
+function holes({ positions }) {
+  const key = (i) => positions.slice(i * 3, i * 3 + 3).map((n) => +n.toFixed(5) + 0).join();
+  const count = new Map();
+  for (let t = 0; t < positions.length / 3; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const pair = [key(t + e), key(t + ((e + 1) % 3))].sort();
+      if (pair[0] !== pair[1]) count.set(pair.join('|'), (count.get(pair.join('|')) ?? 0) + 1);
+    }
+  }
+  const links = {};
+  for (const [id, n] of count) {
+    if (n !== 1) continue;
+    const [a, b] = id.split('|');
+    (links[a] ??= []).push(b);
+    (links[b] ??= []).push(a);
+  }
+  const seen = new Set(), found = [];
+  for (const start in links) {
+    if (seen.has(start)) continue;
+    const group = [];
+    for (const queue = [start]; queue.length;) {
+      const k = queue.pop();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      group.push(k);
+      queue.push(...links[k]);
+    }
+    const at = group.map((k) => k.split(',').map(Number));
+    const flat = [0, 1, 2].filter((c) => at.every((v) => Math.abs(v[c] - at[0][c]) < 1e-6)).length >= 2;
+    if (group.every((k) => links[k].length === 2) && !flat) found.push(group);
+  }
+  return found;
+}
+
+for (const [name, piece] of Object.entries(PIECES)) test(`preencher ${piece.label}: fecha as aberturas sem mexer no resto`, () => {
+  const plain = fresh(piece);
+  const open = buildPiece(piece, plain, null, piece.defaults);
+  const filled = buildPiece(piece, plain, null, { ...piece.defaults, fill: true });
+  assert.ok(holes(open).length > 0);
+  assert.deepEqual(holes(filled), []);
+  for (const part of ['positions', 'normals', 'uvs']) assert.deepEqual(filled[part].slice(0, open[part].length), open[part], part);
+  assert.ok([...filled.positions, ...filled.normals].every(Number.isFinite));
+  assert.ok(filled.uvs.every((v) => v >= 0 && v <= 1));
+  assert.ok(filled.positions.length / 9 <= 600, `triângulos: ${filled.positions.length / 9}`);
+  for (let i = open.uvs.length; i < filled.uvs.length; i += 6) {
+    assert.equal(new Set([0, 2, 4].map((k) => filled.uvs.slice(i + k, i + k + 2).join())).size, 1, `${name}: a tampa é de uma cor só`);
+  }
+});
+
+for (const [name, points] of Object.entries(SHOES)) test(`preencher calçado (${name}): a boca ganha uma tampa virada para cima`, () => {
+  const shot = { points, image: { width: W, height: H } };
+  const open = buildPiece(PIECES.shoe, shot, null, PIECES.shoe.defaults);
+  const filled = buildPiece(PIECES.shoe, shot, null, { ...PIECES.shoe.defaults, fill: true });
+  const up = [];
+  for (let i = open.normals.length; i < filled.normals.length; i += 9) up.push(filled.normals[i + 1]);
+  assert.equal(up.filter((y) => y > 0.5).length, 17 * 3);
+  const count = open.positions.length / 3;
+  assert.ok(filled.shade.slice(0, count).every((v) => v === 1));
+  assert.equal(filled.shade.length, filled.positions.length / 3);
+  assert.equal(Math.min(...filled.shade), 0.2);
+});
+
+test('preencher: a cor da tampa é a mediana, não a primeira nem um extremo', () => {
+  const open = PIECES.pants.build(initialPoints(PIECES.pants, W, H), PIECES.pants.defaults, W, H);
+  const seen = [];
+  const filled = fillHoles(open, (u, v) => (seen.push(u + v), u + v));
+  const last = filled.uvs.slice(-2);
+  assert.ok(last[0] + last[1] > Math.min(...seen) && last[0] + last[1] < Math.max(...seen));
+});
+
+test('alças de ponto fixo: nascem sem entortar a linha e, puxadas, curvam só o lado delas', () => {
+  const shape = { points: SHOES.bota, path: {}, handles: {} };
+  const handles = { collar: handleOf(shape, SHOE_SHAPE, 'collar') };
+  assert.deepEqual(handleSides(shape, SHOE_SHAPE, 'collar').length, 2);
+  const mid = (s, a, b) => sample(trace(s, SHOE_SHAPE, a, b), 0.5);
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5;
+  const born = { ...shape, handles };
+  assert.ok(near(mid(born, 'heelTop', 'collar'), mid(shape, 'heelTop', 'collar')));
+  const bent = { ...born, ...moveHandle(born, 'collar', 'in', [300, 60]) };
+  assert.ok(!near(mid(bent, 'heelTop', 'collar'), mid(shape, 'heelTop', 'collar')));
+  assert.deepEqual(bent.handles.collar.out, handles.collar.out);
 });

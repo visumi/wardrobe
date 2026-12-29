@@ -15,7 +15,7 @@ async function readImage(url) {
 
 function makeShot(image, spec, wholePhoto) {
   const points = initialPoints(spec, image.width, image.height);
-  return { image, points, initial: points, cut: cutOut(image, points, spec.outline, wholePhoto) };
+  return { image, points, initial: points, path: {}, handles: {}, cut: cutOut(image, points, spec.outline, wholePhoto) };
 }
 
 export async function preparePhoto(file, spec, wholePhoto) {

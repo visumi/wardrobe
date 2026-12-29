@@ -3,12 +3,14 @@ import { useSyncExternalStore } from 'react';
 import { PIECES } from './pieces.js';
 import { preparePhoto, rotatePhoto } from './photo.js';
 import { cutOut } from './texture.js';
+import { trace } from './points.js';
 
 export const MAX_MB = 10;
 const EMPTY = { file: null, shot: null, busy: false, error: '' };
 
 let state = {
-  active: 'shirt', size: '128', colors: '256', jitter: 1, lines: '240',
+  active: 'shirt', size: '128', colors: '256', jitter: 1, lines: '240', view: 'split',
+  format: 'gif', delay: 8, spinning: false,
   pieces: Object.fromEntries(Object.entries(PIECES).map(([name, piece]) => [
     name, { side: 'front', params: piece.defaults, front: EMPTY, back: EMPTY },
   ])),
@@ -39,8 +41,16 @@ export function setSide(name, side, patch) {
 export function recut(name, side) {
   const { shot } = state.pieces[name][side];
   if (!shot) return;
-  const piece = PIECES[name], { outline } = side === 'back' ? piece.back : piece;
-  setSide(name, side, { shot: { ...shot, cut: cutOut(shot.image, shot.points, outline, piece.wholePhoto) } });
+  const piece = PIECES[name], spec = side === 'back' ? piece.back : piece;
+  // o recorte segue as curvas: cada linha do contorno vira os pontos amostrados dela
+  const drawn = {};
+  const outline = spec.outline.map((names) => names.slice(1).flatMap((b, i) =>
+    trace(shot, spec, names[i], b).line.map((at, j) => {
+      const key = `${names[i]}>${b}:${j}`;
+      drawn[key] = at;
+      return key;
+    })));
+  setSide(name, side, { shot: { ...shot, cut: cutOut(shot.image, { ...shot.points, ...drawn }, outline, piece.wholePhoto) } });
 }
 
 export function rotate(name, side) {

@@ -2,7 +2,7 @@
 import { buildGarment, buildTee } from './garment.js';
 import { buildPants } from './pants.js';
 import { buildCap } from './cap.js';
-import { buildShoe } from './shoe.js';
+import { buildShoe, SHOE_SHAPE } from './shoe.js';
 
 const TOP_SLIDERS = {
   width: 'Largura', length: 'Comprimento', volume: 'Volume', sleeveLength: 'Comprimento da manga',
@@ -33,7 +33,7 @@ export const PIECES = {
       neck: [0.38, 0.03], shoulder: [0.24, 0.13], armpit: [0.29, 0.42], elbowOut: [0.08, 0.5],
       elbowIn: [0.22, 0.58], wristOut: [0.01, 0.87], wristIn: [0.15, 0.93], hem: [0.29, 0.97],
     },
-    outline: [both(['neck', 'shoulder', 'elbowOut', 'wristOut', 'wristIn', 'elbowIn', 'armpit', 'hem']), ['neckR', 'neckL']],
+    outline: [[...both(['neck', 'shoulder', 'elbowOut', 'wristOut', 'wristIn', 'elbowIn', 'armpit', 'hem']), 'neckL']],
     hints: TOP_HINTS, sliders: TOP_SLIDERS, build: buildGarment,
   },
   tee: {
@@ -43,7 +43,7 @@ export const PIECES = {
       wristOut: [0.01, 0.55, 'Barra da manga (fora)', 'edge'], wristIn: [0.21, 0.6, 'Barra da manga (dentro)', 'pair'],
       hem: [0.22, 0.95, 'Barra', 'pair'],
     },
-    outline: [both(['neck', 'shoulder', 'wristOut', 'wristIn', 'armpit', 'hem']), ['neckR', 'neckL']],
+    outline: [[...both(['neck', 'shoulder', 'wristOut', 'wristIn', 'armpit', 'hem']), 'neckL']],
     hints: { ...TOP_HINTS, wristOut: 'No canto de fora da boca da manga curta.', wristIn: 'No canto de dentro da boca da manga curta.' },
     sliders: TOP_SLIDERS, build: buildTee,
   },
@@ -68,22 +68,23 @@ export const PIECES = {
     wholePhoto: true, start: 55, tilt: 0.35,
     sides: [['Fora', 90], ['Dentro', -90]],
     tips: ['', 'Mesmo pé, bico para a direita.'],
-    outline: [['toe', 'ball', 'arch', 'heel', 'heelTop', 'collar', 'tongue', 'laces', 'toeTop', 'toe'], ['laces', 'eyelet', 'collar']],
+    ...SHOE_SHAPE,
     hints: {
-      toe: 'A ponta da frente do tênis, encostada no chão.', ball: 'Embaixo da sola, onde fica a base dos dedos.',
-      arch: 'Embaixo da sola, na curva do meio do pé.', heel: 'O canto de trás da sola.',
-      toeTop: 'Em cima do bico, onde o couro faz a curva.', laces: 'Onde o cadarço começa, perto do bico.',
-      tongue: 'A ponta mais alta da lingueta.', eyelet: 'Na lateral, junto aos furos do cadarço.',
-      collar: 'O ponto mais baixo da borda por onde o pé entra.', heelTop: 'O alto da parte de trás.',
+      toe: 'A ponta da frente da sola.', ball: 'Embaixo da sola, onde fica a base dos dedos.',
+      heel: 'O canto de trás da sola.', toeTop: 'Em cima do bico, onde começa a curva.',
+      laces: 'Onde o cadarço começa, ou no meio do peito do pé.',
+      eyelet: 'Na lateral, onde começa a abertura do pé.',
+      tongue: 'A ponta mais alta da língua ou do peito do pé.',
+      collar: 'O ponto mais baixo da borda por onde o pé entra.',
+      heelTop: 'O alto da parte de trás; no mule, a borda da palmilha.',
     },
-    // bico para a esquerda, visto de lado ou em 3/4
+    // de lado, bico para a esquerda
     points: {
-      toe: [0.04, 0.86, 'Bico, junto ao chão'], ball: [0.44, 0.99, 'Sola na parte larga do pé'],
-      arch: [0.71, 0.82, 'Sola no arco do pé'], heel: [0.97, 0.62, 'Calcanhar, junto ao chão'],
-      toeTop: [0.14, 0.66, 'Alto do bico'], laces: [0.27, 0.49, 'Início do cadarço'], tongue: [0.64, 0.05, 'Alto da língua'],
-      eyelet: [0.39, 0.52, 'Lateral do cadarço'], collar: [0.72, 0.18, 'Borda baixa da abertura'], heelTop: [0.86, 0.04, 'Alto do calcanhar'],
+      toe: [0, 0.72, 'Ponta da sola'], ball: [0.33, 1, 'Sola na parte larga do pé'], heel: [1, 0.92, 'Calcanhar, junto ao chão'],
+      toeTop: [0.06, 0.55, 'Alto do bico'], laces: [0.28, 0.42, 'Peito do pé'], tongue: [0.63, 0.02, 'Alto da língua'],
+      eyelet: [0.64, 0.29, 'Início da abertura'], collar: [0.81, 0.38, 'Borda baixa da abertura'], heelTop: [0.95, 0.17, 'Alto do calcanhar'],
     },
-    sliders: { length: 'Comprimento', width: 'Largura', height: 'Altura', sole: 'Altura da sola' }, build: buildShoe,
+    sliders: { length: 'Comprimento', width: 'Largura', height: 'Altura', shaft: 'Altura do cano', sole: 'Altura da sola' }, build: buildShoe,
   },
   cap: {
     label: 'Boné', ratio: 0.85, start: 25, tilt: 0.2,
@@ -116,6 +117,6 @@ for (const piece of Object.values(PIECES)) {
   piece.sides ??= [['Frente', 0], ['Costas', 180]];
   piece.tips ??= ['', ''];
   // o que a segunda foto não redefine vale igual ao da primeira
-  piece.back = { points: piece.points, outline: piece.outline, hints: piece.hints, guide: piece.guide, ratio: piece.ratio, ...piece.back };
+  piece.back = { points: piece.points, outline: piece.outline, hints: piece.hints, guide: piece.guide, ratio: piece.ratio, straight: piece.straight, ...piece.back };
   piece.defaults = Object.fromEntries(Object.keys(piece.sliders).map((key) => [key, 1]));
 }

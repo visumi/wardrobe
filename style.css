@@ -1,7 +1,12 @@
 /* Só o que o Astryx não cobre: altura da página, a foto com pontos e a tela 3D. */
 html, body, #root { height: 100%; margin: 0; }
-.stage { position: relative; width: fit-content; max-width: calc(100% - 2 * var(--spacing-2)); margin: 0 auto; }
-.stage canvas { display: block; max-width: 100%; max-height: 55vh; }
+/* a foto ocupa o maior tamanho que cabe no painel sem perder a proporção, para os pontos ficarem alinhados */
+/* o zoom muda o tamanho (não usa transform), então pontos, alças e linhas continuam do mesmo tamanho */
+.stage {
+  position: relative; flex: none; aspect-ratio: var(--ratio); translate: var(--x, 0) var(--y, 0);
+  width: calc(min(100cqw - var(--spacing-3) * 2, (100cqh - var(--spacing-3) * 8) * var(--ratio)) * var(--zoom, 1));
+}
+.stage canvas { display: block; width: 100%; height: 100%; }
 .point {
   position: absolute; width: 14px; height: 14px; margin: -7px; padding: 0; border-radius: 50%;
   background: var(--color-accent); border: 2px solid var(--color-background-surface); cursor: grab; touch-action: none;
@@ -13,6 +18,17 @@ html, body, #root { height: 100%; margin: 0; }
 .guide { display: block; width: 100%; height: 120px; stroke: var(--color-text-secondary); }
 .guide circle { fill: var(--color-text-secondary); stroke: none; }
 .guide circle[data-active] { fill: var(--color-accent); }
+.outline path { vector-effect: non-scaling-stroke; }
+.outline .hit { stroke: transparent; stroke-width: 16px; pointer-events: stroke; cursor: copy; }
+.outline .arm { stroke: var(--color-text-primary); stroke-width: 1px; }
+/* losango pequeno, como no Figma; o ::after mantém a área de toque em 24px */
+.handle {
+  position: absolute; width: 9px; height: 9px; margin: -4.5px; padding: 0; z-index: 2; border-radius: 1px; transform: rotate(45deg);
+  background: var(--color-text-primary); border: 1.5px solid var(--color-background-surface);
+  box-shadow: 0 0 0 1px var(--color-text-primary); cursor: grab; touch-action: none;
+}
+.handle::after { content: ''; position: absolute; inset: -9px; }
+.handle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .point:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .wordmark { font: 700 1.25rem/1 'Space Mono', monospace; color: var(--color-text-primary); text-decoration: none; padding: var(--spacing-2); }
 .wordmark:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
@@ -20,8 +36,22 @@ html, body, #root { height: 100%; margin: 0; }
 .pieces { display: flex; width: 100%; }
 .pieces [role="radio"] { flex: 1 1 auto; justify-content: center; }
 .viewer { position: relative; }
+.panes { flex: 1; min-height: 0; align-self: stretch; align-items: stretch; }
+.pane { flex: 1 1 0; min-width: 0; min-height: 0; }
+/* mesmo fundo e canto do 3D (a cor de limpeza do psx.js sai quase preta); a folga do .stage livra o seletor e os botões */
+.photo-pane {
+  position: relative; container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  border-radius: var(--radius-container); background: rgb(3 3 3); color-scheme: dark; cursor: grab; touch-action: pan-y;
+}
+.remove-point { position: absolute; bottom: var(--spacing-3); left: 50%; translate: -50% 0; z-index: 4; backdrop-filter: brightness(0.25); }
+/* sem zoom, o dedo ainda rola a página no celular */
+.photo-pane[data-zoomed] { touch-action: none; }
+.view-switch { position: absolute; inset: var(--spacing-3) var(--spacing-3) auto; z-index: 3; pointer-events: none; }
+.view-switch [role="radiogroup"] { pointer-events: auto; }
 /* só os botões recebem o ponteiro: arrastar entre eles ainda gira a peça */
 .viewer-bar { position: absolute; inset: auto var(--spacing-3) var(--spacing-3); pointer-events: none; }
+/* na tela dividida os botões da câmera ficam sob o 3D, não sob a foto */
+.viewer-bar.beside-photo { left: calc(50% + var(--spacing-6)); }
 /* o botão é translúcido: escurece a peça atrás dele para o texto continuar legível com zoom */
 .viewer-bar button { pointer-events: auto; backdrop-filter: brightness(0.25); }
 .view { flex: 1; min-height: 0; width: 100%; image-rendering: pixelated; touch-action: none; border-radius: var(--radius-container); }

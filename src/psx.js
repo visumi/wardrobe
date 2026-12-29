@@ -3,6 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const vertexShader = `
 uniform vec2 grid;
+attribute float shade; // sombra das aberturas preenchidas
+varying float vShade;
 varying vec2 vUv;
 varying float vW;
 varying float vLight;
@@ -13,6 +15,7 @@ void main() {
   vLight = 0.62 + 0.45 * max(dot(n, normalize(vec3(0.3, 0.5, 0.8))), 0.0); // luz por vértice
   vUv = uv * clip.w; // textura afim, sem correção de perspectiva
   vW = clip.w;
+  vShade = shade;
   gl_Position = clip;
 }`;
 
@@ -21,16 +24,17 @@ uniform sampler2D map;
 varying vec2 vUv;
 varying float vW;
 varying float vLight;
+varying float vShade;
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 void main() {
-  vec3 color = texture2D(map, vUv / vW).rgb * (gl_FrontFacing ? vLight : 0.3); // avesso escuro
+  vec3 color = texture2D(map, vUv / vW).rgb * (gl_FrontFacing ? vLight : 0.3) * vShade; // avesso escuro
   float dither = bayer2(0.5 * gl_FragCoord.xy) * 0.25 + bayer2(gl_FragCoord.xy);
   gl_FragColor = vec4(floor(color * 31.0 + dither) / 31.0, 1.0); // 15 bits
 }`;
 
 // Vira os triângulos cujo sentido não combina com a normal, para o avesso ser reconhecido.
-export function orient({ positions: p, normals: n, uvs }) {
-  const out = { positions: [], normals: [], uvs: [] };
+export function orient({ positions: p, normals: n, uvs, shade }) {
+  const out = { positions: [], normals: [], uvs: [], shade: [] };
   for (let t = 0; t < p.length; t += 9) {
     const e = (k, c) => p[t + k * 3 + c] - p[t + c];
     const face = [0, 1, 2].map((c) => e(1, (c + 1) % 3) * e(2, (c + 2) % 3) - e(1, (c + 2) % 3) * e(2, (c + 1) % 3));
@@ -40,6 +44,7 @@ export function orient({ positions: p, normals: n, uvs }) {
       out.positions.push(...p.slice(v * 3, v * 3 + 3));
       out.normals.push(...n.slice(v * 3, v * 3 + 3));
       out.uvs.push(...uvs.slice(v * 2, v * 2 + 2));
+      out.shade.push(shade?.[v] ?? 1);
     }
   }
   return out;
@@ -63,7 +68,7 @@ export function createViewer(canvas) {
   mesh.visible = false;
   scene.add(mesh);
 
-  const settings = { lines: 240, jitter: 1 };
+  const settings = { lines: 240, jitter: 1, turn: 0 }; // turn: segundos por volta, 0 = parado
 
   // distância em que a peça cabe inteira em qualquer ângulo
   function fit(aspect) {
@@ -79,7 +84,11 @@ export function createViewer(canvas) {
     grid.value.set(w / 2 / j, h / 2 / j);
   }
 
-  renderer.setAnimationLoop(() => {
+  let last = 0;
+  renderer.setAnimationLoop((now) => {
+    // tempo real do quadro: a volta dura o mesmo em telas de 60 ou 144 Hz
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
     const aspect = canvas.clientWidth / canvas.clientHeight || 1;
     const h = settings.lines, w = Math.round(h * aspect);
     if (canvas.width !== w || canvas.height !== h) {
@@ -88,7 +97,9 @@ export function createViewer(canvas) {
       camera.updateProjectionMatrix();
     }
     snapTo(w, h);
-    controls.update();
+    controls.autoRotate = settings.turn > 0;
+    controls.autoRotateSpeed = -60 / (settings.turn || 1); // negativo: mesmo sentido do GIF
+    controls.update(dt);
     renderer.render(scene, camera);
   });
 
@@ -105,12 +116,13 @@ export function createViewer(canvas) {
     },
     hide() { mesh.visible = false; },
     setMesh(data) {
-      const { positions, normals, uvs } = orient(data);
+      const { positions, normals, uvs, shade } = orient(data);
       mesh.geometry.dispose();
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geometry.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 1));
       geometry.computeBoundingBox();
       geometry.boundingBox.getCenter(mesh.position).negate();
       size = geometry.boundingBox.getSize(new THREE.Vector3());
@@ -130,6 +142,19 @@ export function createViewer(canvas) {
       controls.maxDistance = r * 2;
       controls.target.set(0, 0, 0);
       place(camera, degrees, tilt, r);
+    },
+    // PNG do que está na câmera agora, com fundo transparente
+    snapshot(scale) {
+      renderer.setClearAlpha(0);
+      renderer.render(scene, camera);
+      const out = document.createElement('canvas');
+      out.width = canvas.width * scale;
+      out.height = canvas.height * scale;
+      const ctx = out.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(canvas, 0, 0, out.width, out.height);
+      renderer.setClearAlpha(1);
+      return new Promise((done) => out.toBlob(done, 'image/png'));
     },
     // Uma volta completa em quadros RGBA quadrados de fundo transparente, sem mexer na tela.
     spin(count, start = 0, tilt = 0) {
