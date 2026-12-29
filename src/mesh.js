@@ -33,6 +33,9 @@ export function tube(out, rings) {
   }
 }
 
+// a esquerda da foto de trás é o lado direito da peça vista de frente
+export const swapSide = (name) => name.replace(/[LR]$/, (s) => (s === 'L' ? 'R' : 'L'));
+
 // A forma vem da primeira foto; a segunda só muda de onde as costas tiram a textura (a ordem dos triângulos é a mesma).
 export function buildPiece(piece, front, back, params) {
   // o molde pede trechos do traçado pelo nome dos pontos
@@ -50,10 +53,8 @@ export function buildPiece(piece, front, back, params) {
   };
   const done = (m) => (params.fill ? fillHoles(m, light) : m);
   if (!back) return done(mesh);
-  // a esquerda da foto de trás é o lado direito da peça vista de frente
-  const swap = (name) => name.replace(/[LR]$/, (s) => (s === 'L' ? 'R' : 'L'));
-  const swapped = Object.fromEntries(Object.entries(back.points).map(([name, at]) => [swap(name), at]));
-  const { uvs } = piece.build(swapped, params, back.image.width, back.image.height, tracer(back, piece.back, swap));
+  const swapped = Object.fromEntries(Object.entries(back.points).map(([name, at]) => [swapSide(name), at]));
+  const { uvs } = piece.build(swapped, params, back.image.width, back.image.height, tracer(back, piece.back, swapSide));
   return done({ ...mesh, uvs: mesh.uvs.map((v, i) => (mesh.uvs[i - (i % 2)] >= 0.5 ? uvs[i] : v)) });
 }
 

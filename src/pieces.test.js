@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSides, makeAtlas, cutOut, shiftPoints } from './texture.js';
-import { initialPoints, cubics, insertPoint, segmentsOf, moveHandle, handleOf, handleSides, nearest, sample, trace } from './points.js';
+import { initialPoints, cubics, insertPoint, mirrorShape, segmentsOf, moveHandle, handleOf, handleSides, nearest, sample, trace } from './points.js';
 import { SHOE_SHAPE } from './shoe.js';
 import { PIECES } from './pieces.js';
 import { buildPiece, fillHoles } from './mesh.js';
@@ -225,6 +225,33 @@ test('blusa: curvar a lateral para fora alarga o tronco e não mexe nas mangas',
   assert.deepEqual(wide.positions.slice(torso), base.positions.slice(torso));
   // algum vértice do tronco vai claramente para fora
   assert.ok(base.positions.slice(0, torso).some((x, i) => i % 3 === 0 && Math.abs(wide.positions[i]) > Math.abs(x) * 1.1 && Math.abs(x) > 0.1));
+});
+
+for (const piece of Object.values(PIECES)) test(`copiar o traçado de ${piece.label}: o outro lado recebe o espelho, com extras e curvas`, () => {
+  const from = { width: W, height: H }, to = { width: W * 2 - 1, height: H * 2 - 1 }; // o dobro do tamanho
+  const shared = segmentsOf(piece.back);
+  let shape = fresh(piece);
+  for (const segment of segmentsOf(piece)) if (!piece.straight?.includes(segment.join('>'))) shape = pulled(piece, shape, segment, 12, 9);
+  shape = { ...shape, ...insertPoint(shape, piece, { segment: segmentsOf(piece)[0], index: 1, t: 0.5 }) }; // dois extras no mesmo trecho
+  const corner = segmentsOf(piece)[0][1];
+  shape.handles = { ...shape.handles, [corner]: { in: [-15, 4], out: [7, 18], smooth: false } };
+  const copy = mirrorShape(shape, from, to, piece.back);
+  const swap = (name) => name.replace(/[LR]$/, (s) => (s === 'L' ? 'R' : 'L'));
+  for (const [a, b] of shared) {
+    const source = trace(shape, piece, swap(a), swap(b)).line, made = trace(copy, piece.back, a, b).line;
+    assert.equal(made.length, source.length, a + b);
+    source.forEach(([x, y], i) => assert.ok(Math.hypot(made[i][0] - (W - 1 - x) * 2, made[i][1] - y * 2) < 1.5, a + b));
+  }
+  // nada sobra: só os pontos do outro lado e os extras que estão em algum trecho dele
+  const used = new Set([...piece.back.outline.flat(), ...Object.values(copy.path).flat()]);
+  assert.deepEqual(Object.keys(copy.points).filter((name) => !used.has(name)), []);
+});
+
+test('copiar o traçado: foto deitada recebe a peça inteira, sem esticar', () => {
+  const shape = fresh(PIECES.shirt), { points } = mirrorShape(shape, { width: W, height: H }, { width: 768, height: 300 }, PIECES.shirt.back);
+  assert.ok(Object.values(points).every(([x, y]) => x >= 0 && x < 768 && y >= 0 && y < 300));
+  const ratio = (p) => (p.hemR[0] - p.hemL[0]) / (p.hemL[1] - p.neckL[1]);
+  assert.ok(Math.abs(ratio(points) - ratio(shape.points)) < 0.02);
 });
 
 test('segunda foto: um extra à esquerda da foto de costas aparece no lado direito da peça', () => {

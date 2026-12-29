@@ -1,4 +1,4 @@
-import { along, dist, mix } from './mesh.js';
+import { along, dist, mix, swapSide } from './mesh.js';
 
 // Posição inicial dos pontos: o desenho da peça no meio da foto, para o usuário arrastar até o lugar.
 
@@ -105,6 +105,36 @@ export function removePoint(shape, name) {
   const { [name]: _, ...points } = shape.points, { [name]: __, ...handles } = shape.handles;
   const path = Object.fromEntries(Object.entries(shape.path).map(([key, list]) => [key, list.filter((n) => n !== name)]));
   return { points, path, handles };
+}
+
+// O traçado de uma foto espelhado para a do lado oposto, na escala dela. O que o outro lado não tem fica de fora.
+export function mirrorShape(shape, from, to, spec) {
+  const scale = Math.min((to.width - 1) / (from.width - 1), (to.height - 1) / (from.height - 1));
+  const at = ([x, y]) => [
+    Math.round((to.width - 1) / 2 - (x - (from.width - 1) / 2) * scale),
+    Math.round((to.height - 1) / 2 + (y - (from.height - 1) / 2) * scale),
+  ];
+  const names = new Set(spec.outline.flat()), segments = new Set(segmentsOf(spec).map((s) => s.join('>')));
+  const path = {};
+  const reversed = !segments.has(segmentsOf(spec)[0].map(swapSide).join('>')); // com esquerda e direita trocadas, o contorno corre ao contrário
+  for (const [key, list] of Object.entries(shape.path)) {
+    const ends = key.split('>').map(swapSide);
+    const mirrored = (reversed ? ends.reverse() : ends).join('>');
+    if (!segments.has(mirrored)) continue;
+    path[mirrored] = reversed ? [...list].reverse() : list;
+    list.forEach((name) => names.add(name));
+  }
+  const kept = (entries, change) => Object.fromEntries(Object.entries(entries)
+    .map(([name, value]) => [swapSide(name), value])
+    .filter(([name]) => names.has(name))
+    .map(([name, value]) => [name, change(value)]));
+  const flip = ([x, y]) => [-x * scale, y * scale];
+  return {
+    points: kept(shape.points, at),
+    path,
+    handles: kept(shape.handles, ({ in: before, out: after, smooth }) => (
+      { in: flip(reversed ? after : before), out: flip(reversed ? before : after), smooth })),
+  };
 }
 
 // trechos em que o ponto aparece: o nome de antes e o de depois dele em cada um

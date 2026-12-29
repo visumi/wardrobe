@@ -1,9 +1,7 @@
 // Estado do estúdio fora dos componentes: sobrevive à ida à página inicial e a fotos ainda carregando.
 import { useSyncExternalStore } from 'react';
 import { PIECES } from './pieces.js';
-import { preparePhoto, rotatePhoto } from './photo.js';
-import { cutOut } from './texture.js';
-import { trace } from './points.js';
+import { cutShot, preparePhoto, rotatePhoto } from './photo.js';
 
 export const MAX_MB = 10;
 const EMPTY = { file: null, shot: null, busy: false, error: '' };
@@ -41,23 +39,17 @@ export function setSide(name, side, patch) {
 export function recut(name, side) {
   const { shot } = state.pieces[name][side];
   if (!shot) return;
-  const piece = PIECES[name], spec = side === 'back' ? piece.back : piece;
-  // o recorte segue as curvas: cada linha do contorno vira os pontos amostrados dela
-  const drawn = {};
-  const outline = spec.outline.map((names) => names.slice(1).flatMap((b, i) =>
-    trace(shot, spec, names[i], b).line.map((at, j) => {
-      const key = `${names[i]}>${b}:${j}`;
-      drawn[key] = at;
-      return key;
-    })));
-  setSide(name, side, { shot: { ...shot, cut: cutOut(shot.image, { ...shot.points, ...drawn }, outline, piece.wholePhoto) } });
+  const piece = PIECES[name];
+  setSide(name, side, { shot: cutShot(shot, side === 'back' ? piece.back : piece, piece.wholePhoto) });
 }
+
+const oppositeShot = (name, side) => state.pieces[name][side === 'back' ? 'front' : 'back'].shot;
 
 export function rotate(name, side) {
   const { shot } = state.pieces[name][side];
   if (!shot) return;
   const piece = PIECES[name];
-  setSide(name, side, { shot: rotatePhoto(shot, side === 'back' ? piece.back : piece, piece.wholePhoto) });
+  setSide(name, side, { shot: rotatePhoto(shot, side === 'back' ? piece.back : piece, piece.wholePhoto, oppositeShot(name, side)) });
 }
 
 export async function choosePhoto(name, side, file) {
@@ -76,7 +68,7 @@ export async function choosePhoto(name, side, file) {
   setSide(name, side, { file, busy: true, error: '' });
   try {
     const piece = PIECES[name];
-    const shot = await preparePhoto(file, side === 'back' ? piece.back : piece, piece.wholePhoto);
+    const shot = await preparePhoto(file, side === 'back' ? piece.back : piece, piece.wholePhoto, oppositeShot(name, side));
     if (id === loads[key]) setSide(name, side, { shot, busy: false });
   } catch (error) {
     console.error(error);
