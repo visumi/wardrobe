@@ -13,13 +13,27 @@ async function readImage(url) {
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+function makeShot(image, spec, wholePhoto) {
+  const points = initialPoints(spec, image.width, image.height);
+  return { image, points, initial: points, cut: cutOut(image, points, spec.outline, wholePhoto) };
+}
+
 export async function preparePhoto(file, spec, wholePhoto) {
   const url = URL.createObjectURL(file);
   try {
-    const image = await readImage(url);
-    const points = initialPoints(spec, image.width, image.height);
-    return { image, points, initial: points, cut: cutOut(image, points, spec.outline, wholePhoto) };
+    return makeShot(await readImage(url), spec, wholePhoto);
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// Gira 90° no sentido horário. Os pontos voltam ao começo: os de antes marcavam a peça deitada.
+export function rotatePhoto({ image }, spec, wholePhoto) {
+  const source = new OffscreenCanvas(image.width, image.height);
+  source.getContext('2d').putImageData(image, 0, 0);
+  const context = new OffscreenCanvas(image.height, image.width).getContext('2d', { willReadFrequently: true });
+  context.translate(image.height, 0);
+  context.rotate(Math.PI / 2);
+  context.drawImage(source, 0, 0);
+  return makeShot(context.getImageData(0, 0, image.height, image.width), spec, wholePhoto);
 }

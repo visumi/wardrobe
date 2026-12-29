@@ -1,7 +1,7 @@
 // Estado do estúdio fora dos componentes: sobrevive à ida à página inicial e a fotos ainda carregando.
 import { useSyncExternalStore } from 'react';
 import { PIECES } from './pieces.js';
-import { preparePhoto } from './photo.js';
+import { preparePhoto, rotatePhoto } from './photo.js';
 import { cutOut } from './texture.js';
 
 export const MAX_MB = 10;
@@ -41,6 +41,13 @@ export function recut(name, side) {
   if (!shot) return;
   const piece = PIECES[name], { outline } = side === 'back' ? piece.back : piece;
   setSide(name, side, { shot: { ...shot, cut: cutOut(shot.image, shot.points, outline, piece.wholePhoto) } });
+}
+
+export function rotate(name, side) {
+  const { shot } = state.pieces[name][side];
+  if (!shot) return;
+  const piece = PIECES[name];
+  setSide(name, side, { shot: rotatePhoto(shot, side === 'back' ? piece.back : piece, piece.wholePhoto) });
 }
 
 export async function choosePhoto(name, side, file) {

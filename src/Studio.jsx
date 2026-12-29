@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, RotateCw } from 'lucide-react';
 import { Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack, HStack } from '@astryxdesign/core/Layout';
+import { StackItem } from '@astryxdesign/core/Stack';
 import { Text, Heading } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -16,7 +17,7 @@ import { makeAtlas, shiftPoints } from './texture.js';
 import { createViewer } from './psx.js';
 import { encodeGif } from './gif.js';
 import { PhotoEditor } from './PhotoEditor.jsx';
-import { useStudio, set, setPiece, setSide, recut, choosePhoto, MAX_MB } from './store.js';
+import { useStudio, set, setPiece, setSide, recut, rotate, choosePhoto, MAX_MB } from './store.js';
 
 const options = (list) => list.map(([value, label]) => ({ value, label }));
 const SIZES = options([['64', '64 px'], ['128', '128 px'], ['256', '256 px']]);
@@ -82,7 +83,7 @@ export default function Studio() {
   }
 
   const photoPanel = (
-    <VStack gap={3}>
+    <VStack gap={3} height={narrow ? undefined : '100%'}>
       {/* no celular os cinco nomes não cabem lado a lado */}
       {narrow ? (
         <Selector
@@ -126,14 +127,20 @@ export default function Studio() {
       {error && <Banner status="error" title="Não deu certo" description={error} />}
       {shot && (
         <>
-          <Text type="supporting" color="secondary">Arraste os pontos até os lugares indicados no desenho.</Text>
-          <PhotoEditor
-            key={active + side}
-            shot={shot}
-            spec={side === 'back' ? piece.back : piece}
-            onMove={(name, at) => setSide(active, side, { shot: { ...shot, points: { ...shot.points, [name]: at } } })}
-            onDone={() => recut(active, side)}
-          />
+          <Button label="Girar foto" icon={<RotateCw size={16} aria-hidden="true" />} isDisabled={busy} onClick={() => rotate(active, side)} />
+          {/* no computador só daqui para baixo rola; no celular rola a página inteira */}
+          <StackItem size={narrow ? 'static' : 'fill'} isScrollable={!narrow}>
+            <VStack gap={3} paddingBlockEnd={2}>
+              <Text type="supporting" color="secondary">Arraste os pontos até os lugares indicados no desenho.</Text>
+              <PhotoEditor
+                key={active + side}
+                shot={shot}
+                spec={side === 'back' ? piece.back : piece}
+                onMove={(name, at) => setSide(active, side, { shot: { ...shot, points: { ...shot.points, [name]: at } } })}
+                onDone={() => recut(active, side)}
+              />
+            </VStack>
+          </StackItem>
         </>
       )}
     </VStack>
@@ -187,7 +194,7 @@ export default function Studio() {
           </HStack>
         </LayoutHeader>
       }
-      start={narrow ? undefined : <LayoutPanel width={340} hasDivider label="Foto">{photoPanel}</LayoutPanel>}
+      start={narrow ? undefined : <LayoutPanel width={340} hasDivider label="Foto" isScrollable={false}>{photoPanel}</LayoutPanel>}
       end={narrow ? undefined : <LayoutPanel width={280} hasDivider label="Controles">{controls}</LayoutPanel>}
       content={
         <LayoutContent role="main" isScrollable={!narrow}>
