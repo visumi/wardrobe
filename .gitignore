@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.claude/
+.hallmark/
+# fotos de terceiros usadas só para testar
+exemplos/
+capturas/

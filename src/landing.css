@@ -1,0 +1,67 @@
+/* Página inicial: um provador em 3D. O espelho iluminado é a porta do estúdio. */
+/* block: a palavra espera a fonte em vez de se desdobrar na letra errada */
+@font-face {
+  font-family: 'Space Mono';
+  src: url('@fontsource/space-mono/files/space-mono-latin-700-normal.woff2') format('woff2');
+  font-weight: 700;
+  font-display: block;
+}
+
+:root {
+  --lp-ground: oklch(5% 0.008 85);
+  --lp-ink: oklch(97% 0.008 85);
+}
+
+html:has(.lp), body:has(.lp) { background: var(--lp-ground); overflow-x: clip; }
+
+.lp {
+  position: relative;
+  height: 100svh;
+  overflow: clip;
+  background: var(--lp-ground) url('/provador/poster.webp') center / auto min(100%, 172vw) no-repeat;
+  image-rendering: pixelated;
+}
+.lp-room { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.lp:not([data-stage='waiting']) { background-image: none; }
+.lp:not([data-stage='waiting']) .lp-room { opacity: 1; }
+
+/* cobre a moldura do espelho desenhada na sala (ver fov em room.js) */
+.lp-mirror {
+  position: absolute;
+  left: 50%;
+  top: 49%;
+  translate: -50% -50%;
+  width: min(49svh, 84vw);
+  aspect-ratio: 1.73 / 2.13;
+}
+.lp-mirror:focus-visible { outline: 3px solid var(--lp-ink); outline-offset: 4px; }
+
+/* FoldText.tsx é o original do React Bits; aqui ficam as classes Tailwind que ele espera (só as da dobra pelo topo) */
+.lp-word { position: absolute; left: 1rem; bottom: 1.25rem; pointer-events: none; font-family: 'Space Mono', monospace; line-height: 0.95; white-space: nowrap; color: var(--lp-ink); }
+@media (max-width: 600px) { .lp-word { inset-inline: 0; text-align: center; } }
+.lp-site { position: absolute; right: 1rem; bottom: 1.25rem; color: var(--lp-ink); }
+/* no celular a palavra ocupa a largura toda: o link vai para baixo dela, centralizado */
+@media (max-width: 600px) { .lp-word { bottom: 2.5rem; } .lp-site { right: auto; left: 50%; translate: -50%; bottom: 0.75rem; } }
+.lp-word .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lp-word .inline-block { display: inline-block; }
+.lp-word [class*='perspective:var'] { perspective: var(--fold-perspective); }
+.lp-word [data-fold-piece] { position: relative; backface-visibility: hidden; }
+.lp-word [data-fold-text]::after {
+  content: attr(data-fold-text);
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.58), rgb(0 0 0 / 0.22) 42%, rgb(255 255 255 / 0.26));
+  background-clip: text;
+  opacity: var(--fold-crease, 0);
+}
+
+/* atravessar o espelho */
+.lp[data-stage='entering'] :is(.lp-word, .lp-site) { opacity: 0; transition: opacity 220ms ease-out; }
+.lp[data-stage='entering'] .lp-mirror { pointer-events: none; outline: none; }
+.lp[data-stage='entering'] .lp-room { opacity: 0; transition: opacity 200ms ease-in 550ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-word [data-fold-piece] { transform: none !important; }
+  .lp[data-stage='entering'] :is(.lp-room, .lp-word) { transition: none; }
+}

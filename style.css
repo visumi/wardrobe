@@ -1,0 +1,46 @@
+/* Só o que o Astryx não cobre: altura da página, a foto com pontos e a tela 3D. */
+html, body, #root { height: 100%; margin: 0; }
+.stage { position: relative; width: fit-content; max-width: calc(100% - 2 * var(--spacing-2)); margin: 0 auto; }
+.stage canvas { display: block; max-width: 100%; max-height: 55vh; }
+.point {
+  position: absolute; width: 14px; height: 14px; margin: -7px; padding: 0; border-radius: 50%;
+  background: var(--color-accent); border: 2px solid var(--color-background-surface); cursor: grab; touch-action: none;
+}
+.point[data-active] { width: 20px; height: 20px; margin: -10px; background: var(--color-text-primary); border-color: var(--color-accent); z-index: 1; }
+.outline, .guide { fill: none; stroke: var(--color-accent); stroke-width: 1.5px; stroke-linejoin: round; }
+.outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.outline polyline, .guide polyline { vector-effect: non-scaling-stroke; }
+.guide { display: block; width: 100%; height: 120px; stroke: var(--color-text-secondary); }
+.guide circle { fill: var(--color-text-secondary); stroke: none; }
+.guide circle[data-active] { fill: var(--color-accent); }
+.point:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.wordmark { font: 700 1.25rem/1 'Space Mono', monospace; color: var(--color-text-primary); text-decoration: none; padding: var(--spacing-2); }
+.wordmark:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+/* layout="fill" dá larguras iguais e corta "Camiseta": aqui cada nome cresce a partir do próprio tamanho */
+.pieces { display: flex; width: 100%; }
+.pieces [role="radio"] { flex: 1 1 auto; justify-content: center; }
+.viewer { position: relative; }
+/* só os botões recebem o ponteiro: arrastar entre eles ainda gira a peça */
+.viewer-bar { position: absolute; inset: auto var(--spacing-3) var(--spacing-3); pointer-events: none; }
+/* o botão é translúcido: escurece a peça atrás dele para o texto continuar legível com zoom */
+.viewer-bar button { pointer-events: auto; backdrop-filter: brightness(0.25); }
+.view { flex: 1; min-height: 0; width: 100%; image-rendering: pixelated; touch-action: none; border-radius: var(--radius-container); }
+
+.loading { height: 100svh; }
+/* Maré: duas ondas enchem e esvaziam o logo; o kanji fica por cima. */
+.loading-logo {
+  position: relative; isolation: isolate; overflow: hidden; width: 5rem; height: 5rem; border-radius: 1.375rem;
+  background: oklch(28% 0 0); color: oklch(100% 0 0); font: 700 3rem/1 ui-serif, Georgia, serif;
+}
+.loading-logo::before, .loading-logo::after {
+  content: ''; position: absolute; z-index: -1; inset: 0 auto auto 0; width: 200%; height: 100%; background: oklch(45% 0 0);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4Q10 0 20 4T40 4V8H0Z'/%3E%3C/svg%3E") 0 0 / 50% 0.5rem repeat-x,
+    linear-gradient(black 0 0) 0 0.4375rem / 100% 100% no-repeat;
+  translate: 0 40%;
+  animation: loading-wave 1.6s linear infinite, loading-tide 1.2s ease-in-out infinite alternate;
+}
+.loading-logo::before { opacity: 0.45; animation-direction: reverse, alternate; animation-delay: 0s, -0.2s; }
+@keyframes loading-wave { to { transform: translateX(-50%); } }
+@keyframes loading-tide { from { translate: 0 72%; } to { translate: 0 6%; } }
+@media (prefers-reduced-motion: reduce) { .loading-logo::before, .loading-logo::after { animation: none; } }
